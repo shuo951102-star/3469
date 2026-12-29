@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智慧停車場車牌管理系統 | 資料結構期末 Demo</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            cyber: {
+              bg: '#090d16',
+              card: '#111827',
+              border: '#1f2937',
+              accent: '#38bdf8',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      background-image:
+        radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.08) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.06) 0px, transparent 50%);
+      color: #f3f4f6;
+      min-height: 100vh;
+    }
+
+    /* 閘門開啟旋轉動畫 */
+    .gate-arm {
+      transform-origin: left center;
+      transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .gate-open .gate-arm {
+      transform: rotate(-72deg);
+    }
+
+    /* Toast 滑入動畫 */
+    @keyframes slideInRight {
+      from { transform: translateX(110%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .toast-enter {
+      animation: slideInRight 0.3s ease-out forwards;
+    }
+
+    /* 收據彈窗動畫 */
+    @keyframes popIn {
+      from { transform: scale(0.92); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .modal-pop {
+      animation: popIn 0.25s ease-out forwards;
+    }
+
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-sky-500 selection:text-white">
+
+  <!-- Toast 通知容器 (右上角) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- 主容器 -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- 頁首標題與系統時間 -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-5">
+      <div class="flex items-center gap-3.5">
+        <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-lg shadow-sky-500/20 border border-sky-400/30 shrink-0">
+          <!-- 停車場 Icon (SVG) -->
+          <svg class="w-7 h-7 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white flex items-center gap-2 flex-wrap">
+            智慧停車場車牌管理系統
+            <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">Demo v2.0</span>
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-400 mt-0.5">115-1 資料結構期末作業｜基於 Map / Set / Array 的即時車牌監控與結算系統</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 self-start md:self-auto">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-2 flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="live-clock" class="font-mono text-sm text-slate-200 tracking-wider">----/--/-- --:--:--</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 1. 即時狀態儀表板 (頂部 4 張卡片) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- 在場車輛數 / 總車位 -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 hover:border-sky-500/40 transition-colors">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">目前在場車輛</span>
+          <span class="p-2 rounded-lg bg-sky-500/10 text-sky-400">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+          </span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="stat-inlot" class="text-3xl font-extrabold font-mono text-white">0</span>
+          <span class="text-sm text-slate-400 font-mono">/ <span id="stat-capacity">50</span> 位</span>
+        </div>
+        <div class="mt-3 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+          <div id="occupancy-bar" class="bg-gradient-to-r from-sky-400 to-blue-500 h-1.5 rounded-full transition-all duration-500" style="width: 4%"></div>
+        </div>
+      </div>
+
+      <!-- 剩餘車位數 -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 hover:border-emerald-500/40 transition-colors">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">剩餘空車位</span>
+          <span class="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="stat-available" class="text-3xl font-extrabold font-mono text-emerald-400">50</span>
+          <span class="text-xs text-slate-400">可立即入場</span>
+        </div>
+        <p id="stat-full-hint" class="mt-3 text-xs text-emerald-400/80">目前車位充足</p>
+      </div>
+
+      <!-- 累計營收 -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 hover:border-amber-500/40 transition-colors">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">累計營收</span>
+          <span class="p-2 rounded-lg bg-amber-500/10 text-amber-400">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span class="text-sm font-semibold text-amber-400">NT$</span>
+          <span id="stat-revenue" class="text-3xl font-extrabold font-mono text-white">0</span>
+        </div>
+        <p class="mt-3 text-xs text-slate-400">已完成 <span id="stat-history-count" class="text-slate-200 font-semibold">0</span> 筆結算</p>
+      </div>
+
+      <!-- 費率與優惠 -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 hover:border-violet-500/40 transition-colors">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">計費標準</span>
+          <span class="p-2 rounded-lg bg-violet-500/10 text-violet-400">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span class="text-2xl font-extrabold font-mono text-white">NT$ 40</span>
+          <span class="text-xs text-slate-400">/ 小時</span>
+        </div>
+        <p class="mt-3 text-xs text-violet-300">未滿 1 小時以 1 小時計｜VIP 享 <span class="font-bold text-white">8 折</span></p>
+      </div>
+    </section>
+
+    <!-- 2. 車輛進出操作區 + 閘門動畫 + 資料結構展示 -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- 左側：操作控制台 (佔 7 欄) -->
+      <div class="lg:col-span-7 bg-slate-900/85 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xl">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span class="w-2 h-5 rounded-full bg-sky-500"></span>
+            車牌偵測與進出閘門操作
+          </h2>
+          <span class="text-xs text-slate-400">自動轉大寫 / 去除空白</span>
+        </div>
+
+        <!-- 車牌輸入框 -->
+        <div class="space-y-3">
+          <label for="plate-input" class="block text-xs font-semibold text-slate-400 uppercase tracking-wider">請輸入或點擊下方測試車牌</label>
+          <div class="relative">
+            <input
+              id="plate-input"
+              type="text"
+              placeholder="例如：ABC-1234"
+              maxlength="12"
+              autocomplete="off"
+              class="w-full bg-slate-950 border-2 border-slate-700 focus:border-sky-500 focus:ring-4 focus:ring-sky-500/15 rounded-xl px-4 py-3.5 text-xl sm:text-2xl font-mono font-bold tracking-widest text-white placeholder-slate-600 uppercase outline-none transition-all"
+            />
+            <button
+              id="clear-input-btn"
+              type="button"
+              title="清除輸入"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 p-2 rounded-lg transition-colors"
+            >
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- 快速填入測試車牌按鈕 -->
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <span class="text-xs text-slate-500 mr-1">快速測試：</span>
+            <button type="button" data-plate="ABC-1234" class="quick-plate-btn text-xs font-mono font-semibold px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition-colors">
+              ABC-1234 (VIP)
+            </button>
+            <button type="button" data-plate="XYZ-9999" class="quick-plate-btn text-xs font-mono font-semibold px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition-colors">
+              XYZ-9999 (VIP)
+            </button>
+            <button type="button" data-plate="DEF-5678" class="quick-plate-btn text-xs font-mono font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors">
+              DEF-5678
+            </button>
+            <button type="button" data-plate="JKL-8888" class="quick-plate-btn text-xs font-mono font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors">
+              JKL-8888
+            </button>
+          </div>
+        </div>
+
+        <!-- 模擬經過小時數 (方便 Demo 出場結算) -->
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold text-sky-400 flex items-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Demo 專用：出場時模擬經過時間
+            </p>
+            <p class="text-[11px] text-slate-400 mt-0.5">不用真的等 1 小時，即可展示跨小時費率與 VIP 8 折結算</p>
+          </div>
+          <select id="simulate-hours" class="bg-slate-900 border border-slate-700 text-slate-100 text-sm font-medium rounded-lg px-3 py-2 focus:border-sky-500 outline-none cursor-pointer">
+            <option value="0">即時（真實時間差）</option>
+            <option value="1">+1 小時（示範 NT$ 40）</option>
+            <option value="2" selected>+2 小時（示範 NT$ 80）</option>
+            <option value="3">+3 小時（示範 NT$ 120）</option>
+            <option value="5">+5 小時（示範 NT$ 200）</option>
+            <option value="10">+10 小時（示範 NT$ 400）</option>
+          </select>
+        </div>
+
+        <!-- 入場 / 出場按鈕 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+          <button
+            id="btn-enter"
+            type="button"
+            class="flex items-center justify-center gap-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.99] text-white font-bold py-3.5 px-5 rounded-xl shadow-lg shadow-emerald-600/20 border border-emerald-400/20 transition-all cursor-pointer"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+            </svg>
+            車輛入場（OPEN）
+          </button>
+
+          <button
+            id="btn-exit"
+            type="button"
+            class="flex items-center justify-center gap-2.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 active:scale-[0.99] text-white font-bold py-3.5 px-5 rounded-xl shadow-lg shadow-sky-600/20 border border-sky-400/20 transition-all cursor-pointer"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            車輛出場（結算）
+          </button>
+        </div>
+
+        <!-- 醒目狀態訊息橫幅 -->
+        <div id="status-banner" class="hidden rounded-xl p-4 border text-sm flex items-start gap-3 transition-all">
+          <span id="status-banner-icon" class="shrink-0 mt-0.5"></span>
+          <div class="space-y-0.5">
+            <p id="status-banner-title" class="font-bold"></p>
+            <p id="status-banner-msg" class="text-xs opacity-90"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側：閘門視覺化 + 資料結構即時檢視 (佔 5 欄) -->
+      <div class="lg:col-span-5 flex flex-col gap-5">
+
+        <!-- 閘門狀態動畫區 -->
+        <div id="gate-box" class="bg-slate-900/85 border border-slate-800 rounded-2xl p-5 flex items-center justify-between gap-4 relative overflow-hidden">
+          <div class="space-y-1 z-10">
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">實體閘門狀態</p>
+            <p id="gate-status-text" class="text-lg font-extrabold text-slate-200">待機中（柵欄放下）</p>
+            <p id="gate-plate-badge" class="text-xs font-mono text-slate-400">等待車牌偵測...</p>
+          </div>
+
+          <!-- 柵欄 SVG 動畫 -->
+          <div class="w-36 h-20 flex items-end justify-start shrink-0 relative">
+            <div class="w-5 h-14 bg-slate-700 rounded-t-md border border-slate-500 flex flex-col items-center pt-2 relative z-10">
+              <div id="gate-light" class="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]"></div>
+            </div>
+            <div class="gate-arm absolute left-3.5 bottom-10 w-28 h-2.5 bg-gradient-to-r from-rose-500 via-white to-rose-500 rounded-full border border-slate-900 shadow-md"></div>
+          </div>
+        </div>
+
+        <!-- 核心資料結構說明標籤 -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-5 flex-1 flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="w-2 h-4 rounded-full bg-violet-500"></span>
+              核心資料結構即時狀態
+            </h3>
+            <span class="text-[11px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">時間複雜度展示</span>
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+              <div>
+                <p class="font-mono font-bold text-sky-400">inLot = new Map()</p>
+                <p class="text-slate-400 mt-0.5">在場車輛｜Key: 車牌 → 查詢/增刪 <span class="text-emerald-400 font-mono">O(1)</span></p>
+              </div>
+              <span id="ds-map-size" class="font-mono text-sm font-bold bg-sky-500/15 text-sky-300 px-2.5 py-1 rounded-lg border border-sky-500/30">size: 0</span>
+            </div>
+
+            <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+              <div>
+                <p class="font-mono font-bold text-amber-400">vipPlates = new Set()</p>
+                <p class="text-slate-400 mt-0.5">VIP 月租名單｜快速驗證折扣 <span class="text-emerald-400 font-mono">O(1)</span></p>
+              </div>
+              <span id="ds-set-size" class="font-mono text-sm font-bold bg-amber-500/15 text-amber-300 px-2.5 py-1 rounded-lg border border-amber-500/30">size: 2</span>
+            </div>
+
+            <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+              <div>
+                <p class="font-mono font-bold text-emerald-400">history = []</p>
+                <p class="text-slate-400 mt-0.5">歷史出場陣列｜順序紀錄與營收加總</p>
+              </div>
+              <span id="ds-arr-len" class="font-mono text-sm font-bold bg-emerald-500/15 text-emerald-300 px-2.5 py-1 rounded-lg border border-emerald-500/30">length: 0</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 3. 分頁切換檢視區：在場車輛 / 歷史出場紀錄 / 操作日誌 -->
+    <section class="bg-slate-900/85 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <!-- 分頁標籤列與額外工具按鈕 -->
+      <div class="border-b border-slate-800 px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-950/40">
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          <button type="button" data-tab="inlot" class="tab-btn whitespace-nowrap text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30 transition-colors cursor-pointer">
+            目前在場車輛 (<span id="tab-inlot-count">0</span>)
+          </button>
+          <button type="button" data-tab="history" class="tab-btn whitespace-nowrap text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent transition-colors cursor-pointer">
+            歷史出場紀錄 (<span id="tab-history-count">0</span>)
+          </button>
+          <button type="button" data-tab="logs" class="tab-btn whitespace-nowrap text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent transition-colors cursor-pointer">
+            操作日誌 System Log (<span id="tab-log-count">0</span>)
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 self-end sm:self-auto">
+          <button id="btn-export-csv" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            匯出 CSV
+          </button>
+          <button id="btn-reset-data" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1.5 transition-colors cursor-pointer">
+            清除資料
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab 1: 目前在場車輛表格 -->
+      <div id="panel-inlot" class="tab-panel p-4 sm:p-6">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[540px]">
+            <thead>
+              <tr class="border-b border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <th class="py-3 px-4">車牌號碼</th>
+                <th class="py-3 px-4">身分標籤</th>
+                <th class="py-3 px-4">入場時間</th>
+                <th class="py-3 px-4 text-right">快捷操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-inlot" class="divide-y divide-slate-800/70 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 2: 歷史出場紀錄表格 -->
+      <div id="panel-history" class="tab-panel hidden p-4 sm:p-6">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[680px]">
+            <thead>
+              <tr class="border-b border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <th class="py-3 px-4">#</th>
+                <th class="py-3 px-4">車牌號碼</th>
+                <th class="py-3 px-4">入場時間</th>
+                <th class="py-3 px-4">出場時間</th>
+                <th class="py-3 px-4">計費時數</th>
+                <th class="py-3 px-4 text-right">實收金額</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-history" class="divide-y divide-slate-800/70 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: 操作日誌 (System Log) -->
+      <div id="panel-logs" class="tab-panel hidden p-4 sm:p-6">
+        <div id="log-list" class="space-y-2 max-h-80 overflow-y-auto pr-1 font-mono text-xs"></div>
+      </div>
+    </section>
+
+    <footer class="text-center text-xs text-slate-500 pt-2 pb-6">
+      智慧停車場車牌管理系統｜單頁式網頁 Demo（無後端相依，資料即時存於瀏覽器記憶體）
+    </footer>
+  </div>
+
+  <!-- 出場結算收據 Modal -->
+  <div id="receipt-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="modal-pop bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+      <div class="bg-gradient-to-r from-sky-600 to-blue-700 px-6 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-extrabold text-white">出場結算收據</h3>
+          <p class="text-xs text-sky-100/90">交易已完成並寫入 history 陣列</p>
+        </div>
+        <button id="close-modal-x" type="button" class="text-white/80 hover:text-white p-1 rounded-lg cursor-pointer">
+          <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div class="text-center pb-4 border-b border-dashed border-slate-700">
+          <p class="text-xs text-slate-400">車牌號碼</p>
+          <p id="rec-plate" class="text-3xl font-mono font-extrabold tracking-widest text-white mt-1">---</p>
+          <div id="rec-vip-badge" class="hidden mt-2 inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+            ★ VIP 月租會員（已享 8 折優惠）
+          </div>
+        </div>
+
+        <div class="space-y-2.5 text-sm">
+          <div class="flex justify-between">
+            <span class="text-slate-400">入場時間</span>
+            <span id="rec-enter" class="font-mono text-slate-200">--</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">出場時間</span>
+            <span id="rec-exit" class="font-mono text-slate-200">--</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">停車時長</span>
+            <span id="rec-duration" class="font-mono text-slate-200">--</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">原價金額</span>
+            <span id="rec-original" class="font-mono text-slate-300">--</span>
+          </div>
+          <div id="rec-discount-row" class="hidden flex justify-between text-amber-300">
+            <span>VIP 8 折折抵</span>
+            <span id="rec-discount" class="font-mono">--</span>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-slate-700 flex items-baseline justify-between">
+          <span class="font-bold text-slate-200">應繳總金額</span>
+          <span class="text-3xl font-mono font-extrabold text-emerald-400">NT$ <span id="rec-total">0</span></span>
+        </div>
+
+        <button id="close-modal-btn" type="button" class="w-full mt-2 bg-slate-800 hover:bg-slate-700 text-white font-bold py-3 rounded-xl transition-colors cursor-pointer">
+          確定並開啟閘門放行
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 核心 JavaScript 邏輯 -->
+  <script>
+    // ==========================================
+    // 1. 核心資料結構與系統常數
+    // ==========================================
+    const MAX_CAPACITY = 50;
+    const HOURLY_RATE = 40;
+
+    // 資料結構 1：在場車輛 Map (O(1) 查詢/新增/刪除)
+    // key: 車牌字串, value: { plate, enterTime: Date, isVip: boolean }
+    const inLot = new Map();
+
+    // 資料結構 2：VIP 月租名單 Set (O(1) 查詢)
+    const vipPlates = new Set(['ABC-1234', 'XYZ-9999']);
+
+    // 資料結構 3：歷史出場紀錄 Array
+    const history = [];
+
+    // 操作日誌 Array
+    const systemLogs = [];
+
+    let gateTimer = null;
+
+    // ==========================================
+    // 2. 工具函式
+    // ==========================================
+    function normalizePlate(raw) {
+      return raw.trim().toUpperCase().replace(/\s+/g, '');
+    }
+
+    function formatDateTime(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    // 寫入操作日誌並顯示 Toast 與狀態橫幅
+    function notify(type, title, message) {
+      const now = new Date();
+      systemLogs.unshift({ type, title, message, time: formatDateTime(now) });
+
+      // 狀態橫幅
+      const banner = document.getElementById('status-banner');
+      const bIcon = document.getElementById('status-banner-icon');
+      const bTitle = document.getElementById('status-banner-title');
+      const bMsg = document.getElementById('status-banner-msg');
+
+      banner.className = 'rounded-xl p-4 border text-sm flex items-start gap-3 transition-all';
+      if (type === 'success') {
+        banner.classList.add('bg-emerald-500/10', 'border-emerald-500/40', 'text-emerald-200');
+        bIcon.textContent = '✅';
+      } else if (type === 'warning') {
+        banner.classList.add('bg-amber-500/10', 'border-amber-500/40', 'text-amber-200');
+        bIcon.textContent = '⚠️';
+      } else {
+        banner.classList.add('bg-rose-500/10', 'border-rose-500/40', 'text-rose-200');
+        bIcon.textContent = '❌';
+      }
+      bTitle.textContent = title;
+      bMsg.textContent = message;
+
+      // Toast 浮動通知
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colorClass = type === 'success'
+        ? 'bg-slate-900/95 border-emerald-500/60 text-emerald-100'
+        : type === 'warning'
+          ? 'bg-slate-900/95 border-amber-500/60 text-amber-100'
+          : 'bg-slate-900/95 border-rose-500/60 text-rose-100';
+
+      toast.className = `toast-enter pointer-events-auto border-l-4 ${colorClass} border rounded-xl p-3.5 shadow-2xl backdrop-blur-md flex items-start gap-2.5`;
+      toast.innerHTML = `
+        <span class="text-base leading-none mt-0.5">${bIcon.textContent}</span>
+        <div class="min-w-0">
+          <p class="text-xs font-bold">${escapeHtml(title)}</p>
+          <p class="text-[11px] opacity-85 mt-0.5 break-words">${escapeHtml(message)}</p>
+        </div>
+      `;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateX(20px)';
+        setTimeout(() => toast.remove(), 320);
+      }, 4000);
+
+      renderLogs();
+      updateCounts();
+    }
+
+    // 觸發閘門開啟動畫
+    function triggerGateAnimation(plate, actionLabel) {
+      const box = document.getElementById('gate-box');
+      const text = document.getElementById('gate-status-text');
+      const badge = document.getElementById('gate-plate-badge');
+      const light = document.getElementById('gate-light');
+
+      box.classList.add('gate-open');
+      text.textContent = `閘門已開啟（${actionLabel}放行）`;
+      text.className = 'text-lg font-extrabold text-emerald-400';
+      badge.textContent = `放行車牌：${plate}`;
+      light.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]';
+
+      if (gateTimer) clearTimeout(gateTimer);
+      gateTimer = setTimeout(() => {
+        box.classList.remove('gate-open');
+        text.textContent = '待機中（柵欄放下）';
+        text.className = 'text-lg font-extrabold text-slate-200';
+        badge.textContent = '等待車牌偵測...';
+        light.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]';
+      }, 3200);
+    }
+
+    // ==========================================
+    // 3. 核心業務邏輯：入場與出場
+    // ==========================================
+    function handleEnter() {
+      const input = document.getElementById('plate-input');
+      const plate = normalizePlate(input.value);
+
+      if (!plate) {
+        notify('error', '輸入格式錯誤', '車牌號碼不可為空，請重新輸入。');
+        input.focus();
+        return;
+      }
+
+      if (inLot.size >= MAX_CAPACITY) {
+        notify('error', '車位已滿', `目前在場已達上限 ${MAX_CAPACITY} 輛，暫停入場。`);
+        return;
+      }
+
+      // 阻擋重複入場 (Map O(1) 查詢)
+      if (inLot.has(plate)) {
+        const existing = inLot.get(plate);
+        notify(
+          'warning',
+          '【阻擋重複入場】',
+          `車牌 ${plate} 目前已在場內（原入場時間：${formatDateTime(existing.enterTime)}）。`
+        );
+        return;
+      }
+
+      const now = new Date();
+      const isVip = vipPlates.has(plate);
+      inLot.set(plate, { plate, enterTime: now, isVip });
+
+      triggerGateAnimation(plate, '入場');
+      notify(
+        'success',
+        '偵測入場成功（OPEN）',
+        `車牌 ${plate}${isVip ? ' [VIP月租]' : ''} 已於 ${formatDateTime(now)} 寫入 inLot Map。`
+      );
+      input.value = '';
+      renderAll();
+    }
+
+    function handleExit() {
+      const input = document.getElementById('plate-input');
+      const plate = normalizePlate(input.value);
+
+      if (!plate) {
+        notify('error', '輸入格式錯誤', '請輸入欲出場的車牌號碼。');
+        input.focus();
+        return;
+      }
+
+      // 阻擋不在場車牌出場 (Map O(1) 查詢)
+      if (!inLot.has(plate)) {
+        notify(
+          'warning',
+          '【阻擋不在場車牌出場】',
+          `查無車牌 ${plate} 的入場紀錄，無法執行出場結算！`
+        );
+        return;
+      }
+
+      const car = inLot.get(plate);
+      inLot.delete(plate);
+
+      const simHours = parseInt(document.getElementById('simulate-hours').value, 10) || 0;
+      const realNow = new Date();
+      const exitTime = new Date(realNow.getTime() + simHours * 3600 * 1000);
+
+      const diffMs = Math.max(0, exitTime.getTime() - car.enterTime.getTime());
+      const totalMinutes = Math.max(1, Math.ceil(diffMs / 60000));
+      const billableHours = Math.max(1, Math.ceil(diffMs / 3600000));
+
+      const originalFee = billableHours * HOURLY_RATE;
+      const finalFee = car.isVip ? Math.round(originalFee * 0.8) : originalFee;
+      const discount = originalFee - finalFee;
+
+      const record = {
+        plate: car.plate,
+        isVip: car.isVip,
+        enterTime: formatDateTime(car.enterTime),
+        exitTime: formatDateTime(exitTime),
+        minutes: totalMinutes,
+        hours: billableHours,
+        originalFee,
+        discount,
+        fee: finalFee
+      };
+      history.unshift(record);
+
+      triggerGateAnimation(car.plate, '出場');
+      notify(
+        'success',
+        '出場結算完成',
+        `車牌 ${car.plate} 計費 ${billableHours} 小時，實收 NT$ ${finalFee}${car.isVip ? '（已套用 VIP 8 折）' : ''}。`
+      );
+
+      input.value = '';
+      showReceiptModal(record);
+      renderAll();
+    }
+
+    // 顯示出場結算收據 Modal
+    function showReceiptModal(rec) {
+      document.getElementById('rec-plate').textContent = rec.plate;
+      document.getElementById('rec-enter').textContent = rec.enterTime;
+      document.getElementById('rec-exit').textContent = rec.exitTime;
+      document.getElementById('rec-duration').textContent = `約 ${rec.minutes} 分鐘（計費 ${rec.hours} 小時）`;
+      document.getElementById('rec-original').textContent = `NT$ ${rec.originalFee}`;
+      document.getElementById('rec-total').textContent = rec.fee;
+
+      const vipBadge = document.getElementById('rec-vip-badge');
+      const discountRow = document.getElementById('rec-discount-row');
+      if (rec.isVip) {
+        vipBadge.classList.remove('hidden');
+        discountRow.classList.remove('hidden');
+        document.getElementById('rec-discount').textContent = `- NT$ ${rec.discount}`;
+      } else {
+        vipBadge.classList.add('hidden');
+        discountRow.classList.add('hidden');
+      }
+
+      const modal = document.getElementById('receipt-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeReceiptModal() {
+      const modal = document.getElementById('receipt-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    // ==========================================
+    // 4. 畫面渲染函式
+    // ==========================================
+    function updateCounts() {
+      const inLotSize = inLot.size;
+      const available = MAX_CAPACITY - inLotSize;
+      const revenue = history.reduce((sum, item) => sum + item.fee, 0);
+
+      document.getElementById('stat-inlot').textContent = inLotSize;
+      document.getElementById('stat-capacity').textContent = MAX_CAPACITY;
+      document.getElementById('stat-available').textContent = available;
+      document.getElementById('stat-revenue').textContent = revenue.toLocaleString('zh-TW');
+      document.getElementById('stat-history-count').textContent = history.length;
+
+      const pct = Math.min(100, (inLotSize / MAX_CAPACITY) * 100);
+      document.getElementById('occupancy-bar').style.width = `${pct}%`;
+
+      const fullHint = document.getElementById('stat-full-hint');
+      if (available === 0) {
+        fullHint.textContent = '車位已滿，禁止入場';
+        fullHint.className = 'mt-3 text-xs text-rose-400 font-semibold';
+      } else if (available <= 10) {
+        fullHint.textContent = '車位即將額滿';
+        fullHint.className = 'mt-3 text-xs text-amber-400 font-semibold';
+      } else {
+        fullHint.textContent = '目前車位充足';
+        fullHint.className = 'mt-3 text-xs text-emerald-400/80';
+      }
+
+      // 資料結構大小標籤
+      document.getElementById('ds-map-size').textContent = `size: ${inLotSize}`;
+      document.getElementById('ds-set-size').textContent = `size: ${vipPlates.size}`;
+      document.getElementById('ds-arr-len').textContent = `length: ${history.length}`;
+
+      // 分頁數量
+      document.getElementById('tab-inlot-count').textContent = inLotSize;
+      document.getElementById('tab-history-count').textContent = history.length;
+      document.getElementById('tab-log-count').textContent = systemLogs.length;
+    }
+
+    function renderInLotTable() {
+      const tbody = document.getElementById('tbody-inlot');
+      if (inLot.size === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-10 text-center text-slate-500">目前場內無車輛</td></tr>`;
+        return;
+      }
+
+      const rows = [];
+      inLot.forEach((car) => {
+        const badge = car.isVip
+          ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">VIP 月租</span>`
+          : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">一般臨停</span>`;
+
+        rows.push(`
+          <tr class="hover:bg-slate-800/40 transition-colors">
+            <td class="py-3 px-4 font-mono font-bold text-white tracking-wider">${escapeHtml(car.plate)}</td>
+            <td class="py-3 px-4">${badge}</td>
+            <td class="py-3 px-4 font-mono text-xs text-slate-300">${formatDateTime(car.enterTime)}</td>
+            <td class="py-3 px-4 text-right">
+              <button type="button" data-exit-plate="${escapeHtml(car.plate)}" class="quick-exit-btn text-xs font-semibold px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 transition-colors cursor-pointer">
+                帶入出場
+              </button>
+            </td>
+          </tr>
+        `);
+      });
+      tbody.innerHTML = rows.join('');
+
+      document.querySelectorAll('.quick-exit-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.getElementById('plate-input').value = btn.getAttribute('data-exit-plate');
+          document.getElementById('plate-input').focus();
+          handleExit();
+        });
+      });
+    }
+
+    function renderHistoryTable() {
+      const tbody = document.getElementById('tbody-history');
+      if (history.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-slate-500">尚無歷史出場紀錄</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = history.map((rec, idx) => `
+        <tr class="hover:bg-slate-800/40 transition-colors">
+          <td class="py-3 px-4 font-mono text-xs text-slate-500">${history.length - idx}</td>
+          <td class="py-3 px-4 font-mono font-bold text-white tracking-wider">
+            ${escapeHtml(rec.plate)}
+            ${rec.isVip ? '<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">VIP</span>' : ''}
+          </td>
+          <td class="py-3 px-4 font-mono text-xs text-slate-300">${rec.enterTime}</td>
+          <td class="py-3 px-4 font-mono text-xs text-slate-300">${rec.exitTime}</td>
+          <td class="py-3 px-4 font-mono text-xs text-slate-300">${rec.hours} 小時</td>
+          <td class="py-3 px-4 text-right font-mono font-bold text-emerald-400">NT$ ${rec.fee}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderLogs() {
+      const list = document.getElementById('log-list');
+      if (systemLogs.length === 0) {
+        list.innerHTML = `<p class="py-8 text-center text-slate-500">尚無系統日誌</p>`;
+        return;
+      }
+
+      list.innerHTML = systemLogs.map((log) => {
+        const badgeClass = log.type === 'success'
+          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+          : log.type === 'warning'
+            ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
+            : 'text-rose-400 bg-rose-500/10 border-rose-500/30';
+        const label = log.type === 'success' ? 'OK' : log.type === 'warning' ? 'WARN' : 'ERR';
+
+        return `
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+            <span class="text-slate-500 shrink-0">[${log.time}]</span>
+            <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold w-fit ${badgeClass}">${label}</span>
+            <span class="text-slate-200 font-semibold">${escapeHtml(log.title)}</span>
+            <span class="text-slate-400 break-all">${escapeHtml(log.message)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      updateCounts();
+      renderInLotTable();
+      renderHistoryTable();
+      renderLogs();
+    }
+
+    // 匯出 CSV
+    function exportCsv() {
+      if (history.length === 0) {
+        notify('warning', '無法匯出', '目前尚無歷史出場紀錄可匯出。');
+        return;
+      }
+      const header = ['序號', '車牌號碼', 'VIP會員', '入場時間', '出場時間', '計費時數', '實收金額(NT$)'];
+      const rows = history.map((r, i) => [
+        history.length - i, r.plate, r.isVip ? '是' : '否', r.enterTime, r.exitTime, r.hours, r.fee
+      ]);
+      const csv = '\uFEFF' + [header, ...rows].map(row => row.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `parking_history_${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('success', 'CSV 匯出成功', `已匯出 ${history.length} 筆出場紀錄。`);
+    }
+
+    // 載入預設範例資料（方便一打開就能 Demo）
+    function seedInitialData() {
+      const now = new Date();
+      inLot.set('BKT-2026', {
+        plate: 'BKT-2026',
+        enterTime: new Date(now.getTime() - 45 * 60 * 1000),
+        isVip: false
+      });
+      inLot.set('ABC-1234', {
+        plate: 'ABC-1234',
+        enterTime: new Date(now.getTime() - 95 * 60 * 1000),
+        isVip: true
+      });
+      systemLogs.push({
+        type: 'success',
+        title: '系統初始化完成',
+        message: '已載入 2 台預設在場車輛（BKT-2026、ABC-1234），可供立即展示 Demo。',
+        time: formatDateTime(now)
+      });
+    }
+
+    // ==========================================
+    // 5. 事件綁定與啟動
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', () => {
+      // 時鐘更新
+      const updateClock = () => {
+        document.getElementById('live-clock').textContent = formatDateTime(new Date());
+      };
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      // 輸入框自動轉大寫
+      const plateInput = document.getElementById('plate-input');
+      plateInput.addEventListener('input', (e) => {
+        e.target.value = e.target.value.toUpperCase();
+      });
+      plateInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') handleEnter();
+      });
+
+      document.getElementById('clear-input-btn').addEventListener('click', () => {
+        plateInput.value = '';
+        plateInput.focus();
+      });
+
+      // 快速填入測試車牌
+      document.querySelectorAll('.quick-plate-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          plateInput.value = btn.getAttribute('data-plate');
+          plateInput.focus();
+        });
+      });
+
+      // 入場 / 出場按鈕
+      document.getElementById('btn-enter').addEventListener('click', handleEnter);
+      document.getElementById('btn-exit').addEventListener('click', handleExit);
+
+      // Modal 關閉
+      document.getElementById('close-modal-x').addEventListener('click', closeReceiptModal);
+      document.getElementById('close-modal-btn').addEventListener('click', closeReceiptModal);
+      document.getElementById('receipt-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'receipt-modal') closeReceiptModal();
+      });
+
+      // 分頁切換
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          document.querySelectorAll('.tab-btn').forEach((b) => {
+            b.className = 'tab-btn whitespace-nowrap text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent transition-colors cursor-pointer';
+          });
+          btn.className = 'tab-btn whitespace-nowrap text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30 transition-colors cursor-pointer';
+
+          document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+          document.getElementById(`panel-${target}`).classList.remove('hidden');
+        });
+      });
+
+      // 匯出 CSV 與清除資料
+      document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
+      document.getElementById('btn-reset-data').addEventListener('click', () => {
+        inLot.clear();
+        history.length = 0;
+        systemLogs.length = 0;
+        notify('warning', '測試資料已清除', 'inLot Map、history Array 與操作日誌已清空。');
+        renderAll();
+      });
+
+      // 初始化範例資料並渲染
+      seedInitialData();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
